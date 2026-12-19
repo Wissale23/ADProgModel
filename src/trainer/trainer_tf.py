@@ -38,17 +38,17 @@ def main(args):
 
     name = args.filename.split(".xls")[0]
 
-    adj = np.array([[0,1],[1,0]]) 
+    adj = np.array([[0,1],[1,0]])
     H = np.diag(np.sum(adj, axis=1)) - adj
-        
+
     if args.cog_init == 'full':
         cog_init = np.array([args.cog_mtl,10.0 - args.cog_mtl])
     else:
         cog_init = [None, None]
-    
-                
+
+
     name = name.replace("_frontal_hippo_atleast3","")
-    
+
     log_dir = f'../models/{name}_{args.algo}_{max_time_steps}_{cog_init[0]}_{action_type}_{gamma_type}_{gamma}_{epochs}_{batch_size}_{args.action_limit}_{args.cog_type}_{args.cog_init}_{args.discount}_{args.w_lambda}_{args.trainsteps}_{args.energy_model}_{args.score}_{args.network}_seed{args.seed}'
 
     if args.cog_type == 'variable':
@@ -58,42 +58,42 @@ def main(args):
 
     if args.eval:
         cog_init = np.array([args.cog_mtl,10.0 - args.cog_mtl])
-    
+
     if not os.path.isdir(output_dir):
         os.makedirs(output_dir)
-        
+
 
     @wrap_experiment(log_dir=log_dir, archive_launch_repo = False, use_existing_dir=True)
     def train_policy(ctxt = None, seed=1, n_epochs=50, batch_size=1000, action_type='delta', gamma_type='variable', gamma=2.1, max_time_steps=10, algo_name='TRPO'):
         """Train policy with Brain environment.
         """
         set_seed(seed)
-        
+
         with TFTrainer(snapshot_config=ctxt) as trainer:
             gamma_val = train_data[2]
             if gamma_type == 'variable':
                 gamma_init = train_data[2]
                 alpha2_new_init = train_data[1]
-            else:    
+            else:
                 gamma_init = np.ones(len(train_data[0]))*gamma
                 alpha2_new_init = gamma_val*train_data[1]/gamma
-            
+
             if args.normalize:
-                env = normalize(GymEnv(BrainEnv(max_time_steps=max_time_steps+1, alpha1_init=train_data[0], alpha2_init=alpha2_new_init, beta_init=train_data[3], 
-                                                   gamma_init=gamma_init, X_V_init=train_data[5], 
-                                                   D_init=train_data[4], cog_type=args.cog_type, cog_init=train_data[-1], adj=adj, action_limit=args.action_limit, 
-                                                   w_lambda=args.w_lambda, gamma_type=gamma_type, action_type=action_type, scale=False, energy_model=args.energy_model), max_episode_length=max_time_steps), 
+                env = normalize(GymEnv(BrainEnv(max_time_steps=max_time_steps+1, alpha1_init=train_data[0], alpha2_init=alpha2_new_init, beta_init=train_data[3],
+                                                   gamma_init=gamma_init, X_V_init=train_data[5],
+                                                   D_init=train_data[4], cog_type=args.cog_type, cog_init=train_data[-1], adj=adj, action_limit=args.action_limit,
+                                                   w_lambda=args.w_lambda, gamma_type=gamma_type, action_type=action_type, scale=False, energy_model=args.energy_model), max_episode_length=max_time_steps),
                                                    normalize_obs=True)
             else:
                 env = GymEnv(BrainEnv(max_time_steps=max_time_steps+1, alpha1_init=train_data[0], alpha2_init=alpha2_new_init, beta_init=train_data[3], gamma_init=gamma_init, X_V_init=train_data[5], \
-                                            D_init=train_data[4], cog_type=args.cog_type, cog_init=train_data[-1], adj=adj, action_limit=args.action_limit, 
+                                            D_init=train_data[4], cog_type=args.cog_type, cog_init=train_data[-1], adj=adj, action_limit=args.action_limit,
                                             w_lambda=args.w_lambda, gamma_type=gamma_type, action_type=action_type, scale=scale_state, energy_model = args.energy_model), max_episode_length=max_time_steps)
-                
+
             #policy = GaussianLSTMPolicy(name='policy', learn_std=False, env_spec=env.spec)
             policy = GaussianMLPPolicy(name='policy',env_spec=env.spec, hidden_sizes=[args.network, args.network], max_std=None, adaptive_std=False, std_share_network=False, output_nonlinearity=None)
-            
+
             baseline = LinearFeatureBaseline(env_spec=env.spec)
-            
+
             print(algo_name)
             if algo_name == 'TRPO':
                 sampler = LocalSampler(
@@ -133,12 +133,12 @@ def main(args):
                     baseline=baseline,
                     discount=0.99,
                     optimizer_args=dict(learning_rate=0.005, ))
-            
+
             trainer.setup(algo, env)
             trainer.train(n_epochs=n_epochs, batch_size=batch_size)
-            
+
             return policy
-            
+
     def load_data_syn(filename):
         df = {}
         for i in ['train','valid','test']:
@@ -163,22 +163,22 @@ def main(args):
         df_first = df.groupby('RID', as_index=False).first()
 
         df_first = df_first[df_first.RID.isin(RIDs[:])]
-        
+
         alpha1_init = df_first['alpha1'].values
         alpha2_init = df_first['alpha2'].values
         beta_init = df_first['beta'].values
-        
+
         gamma_init = df_first['gamma'].values
         D1_init = df_first[['D1_1','D1_2']].values
-        
+
         X_V_init = df_first[['reg1_mri','reg2_mri']].values
         FDG_init = df_first[['reg1_fdg','reg2_fdg']].values
-        
-        info_init = np.array([cog_init]*len(RIDs)) if args.cog_init != 'baseline' else np.array([df_first[f'{score}_norm'].values/2, df_first[f'{score}_norm'].values]/2).T#df_first[['reg1_info','reg2_info']].values    
+
+        info_init = np.array([cog_init]*len(RIDs)) if args.cog_init != 'baseline' else np.array([df_first[f'{score}_norm'].values/2, df_first[f'{score}_norm'].values]/2).T#df_first[['reg1_info','reg2_info']].values
         print("Info_init",info_init)
         end_times = df.groupby('RID', as_index=False).last()['Years'].values
         t_array = df_first['tpo'].values
-        
+
         return [alpha1_init, alpha2_init, gamma_init, beta_init, D1_init, X_V_init, end_times, RIDs, info_init], FDG_init, t_array
 
     def extract_data(df, H, gamma):
@@ -192,25 +192,25 @@ def main(args):
         alpha2_init = df_first['alpha2_gamma_estm'].values/gamma
         t_array = df_first['tpo_estm'].values
         D1_init = df_first[['FRONTAL_SUVR','HIPPOCAMPAL_SUVR']].values
-        info_init = np.array([cog_init]*len(RIDs)) if args.cog_init != 'baseline' else np.array([df_first[f'{score}_norm'].values, 0*df_first[f'{score}_norm'].values/2]).T 
+        info_init = np.array([cog_init]*len(RIDs)) if args.cog_init != 'baseline' else np.array([df_first[f'{score}_norm'].values, 0*df_first[f'{score}_norm'].values/2]).T
         lamb, U = np.linalg.eig(H)
 
         D0_init = X_V_init.copy()
-        
+
         for i,beta in enumerate(beta_init):
-            t = t_array[i]        
+            t = t_array[i]
             diag_array = np.diag([lamb[0]*np.exp(-lamb[0]*beta*t)/(1-np.exp(-lamb[0]*beta*t)), 1/(beta*t)])
             phi_t = D1_init[i]
             mult = U.dot(diag_array).dot(U.T)
             mult = U.dot(diag_array).dot(U.T)
-            D0_init[i,:] = beta*(mult).dot(phi_t.T)   
+            D0_init[i,:] = beta*(mult).dot(phi_t.T)
 
         return [alpha1_init, alpha2_init, gamma_init, beta_init, D0_init, X_V_init, end_times, RIDs, info_init]
-        
+
     def calculate_D(D1_init, beta_init, alpha1_init, alpha2_init, H, fdg, tpo):
         D_init = D1_init.copy()
-        
-        for i in range(D1_init.shape[0]):        
+
+        for i in range(D1_init.shape[0]):
             D_old = np.linalg.inv(np.exp(-beta_init[i]*H)).dot(D1_init[i,:])
             D_init[i,:] = D_old
 
@@ -226,11 +226,11 @@ def main(args):
         train_data[4] = calculate_D(train_data[4].copy(), train_data[3], train_data[0], train_data[1], H, train_fdg, train_tpo)
         test_data[4] = calculate_D(test_data[4].copy(), test_data[3], test_data[0], test_data[1], H, test_fdg, test_tpo)
         valid_data[4] = calculate_D(valid_data[4].copy(), valid_data[3], valid_data[0], valid_data[1], H, valid_fdg, valid_tpo)
-        
+
     else:
         filename = f'../dataset/processed/{args.filename}'
         train_df, valid_df, test_df = load_data(filename=filename)
-        
+
         train_data = extract_data(train_df, H, gamma)
         valid_data = extract_data(valid_df, H, gamma)
         test_data = extract_data(test_df, H, gamma)
@@ -252,8 +252,8 @@ def main(args):
     test_mae, test_mae_emci, test_mae_cn, test_mae_lmci, test_mae_smc, test_mse, test_mse_emci, test_mse_cn, test_mse_lmci, test_mse_smc, test_reward_gain, test_reward_rl, test_reward = evaluator.eval(test_df, 'test', args.datatype, score)
 
     print(train_mae, valid_mae, test_mae)
-        
-    results_df = pd.DataFrame({'seed':args.seed, 'category':'APOE', 'name':name, 'gamma':gamma,'gamma_type':gamma_type, 'epochs':epochs, 'batch_size':batch_size, 'cog_mtl':args.cog_mtl, 
+
+    results_df = pd.DataFrame({'seed':args.seed, 'category':'APOE', 'name':name, 'gamma':gamma,'gamma_type':gamma_type, 'epochs':epochs, 'batch_size':batch_size, 'cog_mtl':args.cog_mtl,
                                 'discount':args.discount, 'max_time_steps':args.trainsteps, 'w_lambda':args.w_lambda, 'action_lim':args.action_limit, 'cog_init':args.cog_init, 'cog_type':args.cog_type,
                                 'model':args.energy_model, 'score':args.score, 'network':args.network, 'algo':args.algo,
                                 'train_mae':train_mae, 'valid_mae':valid_mae, 'test_mae':test_mae,
@@ -269,11 +269,11 @@ def main(args):
                                 'train_reward_rl':train_reward_rl, 'valid_reward_rl':valid_reward_rl, 'test_reward_rl':test_reward_rl,
                                 'train_reward':train_reward, 'valid_reward':valid_reward, 'test_reward':test_reward
                             }, index=[0])
-    
+
     # saving results to output file
     output_filename = f'../output/results_{args.datatype}_seed{args.seed}.csv'
     if os.path.isfile(output_filename):
         results_df.to_csv(output_filename, mode='a', header=False, index=False)
-    else:    
+    else:
         results_df.to_csv(output_filename, mode='w', header=True, index=False)
-   
+
