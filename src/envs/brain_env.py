@@ -2,8 +2,7 @@ import gym
 import numpy as np
 import random
 
-from garage.envs.step import Step
-from garage.envs import EnvSpec
+from garage._environment import EnvSpec
 
 class BrainEnv(gym.Env):     
     # deterioration associated with metabolism and pathology
@@ -187,7 +186,7 @@ class BrainEnv(gym.Env):
             self.state = np.array([next_state[0]*self.normalize_factor, next_state[1]*self.normalize_factor, self.X_V[0]/5.0, self.X_V[1]/5.0, self.D[0], self.D[1]]) 
   
         done = self.is_done()
-        return Step(observation=self.state, reward=reward, done=done, y=Y_V, health=health, D=D_old)
+        return self.state, reward, done, {'y': Y_V, 'health': health, 'D': D_old}
     
     def render(self, mode='human'):
         print(self.state, self.reward)

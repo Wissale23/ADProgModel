@@ -12,7 +12,6 @@ import numpy as np
 # from stable_baselines.common.vec_env import DummyVecEnv, VecNormalize
 
 import garage
-from garage.envs import GarageEnv
 from garage.envs import normalize
 from garage.experiment import Snapshotter
 

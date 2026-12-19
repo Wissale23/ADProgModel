@@ -4,17 +4,18 @@ os.environ['TF_CPP_MIN_LOG_LEVEL'] = '3'
 
 import tensorflow as tf
 import garage
-from garage.envs import GarageEnv
+from garage.envs import GymEnv
 from garage.envs import normalize
 from garage.experiment.deterministic import set_seed
 from garage import wrap_experiment
 from garage.np.baselines import LinearFeatureBaseline
 from garage.tf.algos import TRPO, VPG, DDPG, PPO
 from garage.tf.policies import CategoricalMLPPolicy,ContinuousMLPPolicy, GaussianMLPPolicy, GaussianLSTMPolicy
-from garage.experiment import LocalTFRunner
+from garage import TFTrainer
 from garage.tf.q_functions import ContinuousMLPQFunction
 from garage.experiment import Snapshotter
 from garage.sampler.utils import rollout
+from garage.sampler import LocalSampler
 
 import numpy as np
 import scipy
@@ -48,11 +49,11 @@ def main(args):
                 
     name = name.replace("_frontal_hippo_atleast3","")
     
-    log_dir = f'../models/{name}_{args.algo}_{max_time_steps}_{cog_init[0]}_{action_type}_{gamma_type}_{gamma}_{epochs}_{batch_size}_{args.action_limit}_{args.cog_type}_{args.cog_init}_{args.discount}_{args.w_lambda}_{args.trainsteps}_{args.energy_model}_{args.score}_{args.network}'
-    output_dir = log_dir.replace("../models","../output") 
+    log_dir = f'../models/{name}_{args.algo}_{max_time_steps}_{cog_init[0]}_{action_type}_{gamma_type}_{gamma}_{epochs}_{batch_size}_{args.action_limit}_{args.cog_type}_{args.cog_init}_{args.discount}_{args.w_lambda}_{args.trainsteps}_{args.energy_model}_{args.score}_{args.network}_seed{args.seed}'
 
     if args.cog_type == 'variable':
-        log_dir = f'../models/{name}_{args.algo}_{max_time_steps}_{10.0}_{action_type}_{gamma_type}_{gamma}_{epochs}_{batch_size}_{args.action_limit}_{args.cog_type}_{args.cog_init}_{args.discount}_{args.w_lambda}_{args.trainsteps}_{args.energy_model}_{args.score}_{args.network}'
+        log_dir = f'../models/{name}_{args.algo}_{max_time_steps}_{10.0}_{action_type}_{gamma_type}_{gamma}_{epochs}_{batch_size}_{args.action_limit}_{args.cog_type}_{args.cog_init}_{args.discount}_{args.w_lambda}_{args.trainsteps}_{args.energy_model}_{args.score}_{args.network}_seed{args.seed}'
+    output_dir = log_dir.replace("../models", "../output")
 
 
     if args.eval:
@@ -68,7 +69,7 @@ def main(args):
         """
         set_seed(seed)
         
-        with LocalTFRunner(snapshot_config=ctxt) as trainer:
+        with TFTrainer(snapshot_config=ctxt) as trainer:
             gamma_val = train_data[2]
             if gamma_type == 'variable':
                 gamma_init = train_data[2]
@@ -78,15 +79,15 @@ def main(args):
                 alpha2_new_init = gamma_val*train_data[1]/gamma
             
             if args.normalize:
-                env = normalize(GarageEnv(BrainEnv(max_time_steps=max_time_steps+1, alpha1_init=train_data[0], alpha2_init=alpha2_new_init, beta_init=train_data[3], 
+                env = normalize(GymEnv(BrainEnv(max_time_steps=max_time_steps+1, alpha1_init=train_data[0], alpha2_init=alpha2_new_init, beta_init=train_data[3], 
                                                    gamma_init=gamma_init, X_V_init=train_data[5], 
                                                    D_init=train_data[4], cog_type=args.cog_type, cog_init=train_data[-1], adj=adj, action_limit=args.action_limit, 
-                                                   w_lambda=args.w_lambda, gamma_type=gamma_type, action_type=action_type, scale=False, energy_model=args.energy_model)), 
+                                                   w_lambda=args.w_lambda, gamma_type=gamma_type, action_type=action_type, scale=False, energy_model=args.energy_model), max_episode_length=max_time_steps), 
                                                    normalize_obs=True)
             else:
-                env = GarageEnv(BrainEnv(max_time_steps=max_time_steps+1, alpha1_init=train_data[0], alpha2_init=alpha2_new_init, beta_init=train_data[3], gamma_init=gamma_init, X_V_init=train_data[5], \
+                env = GymEnv(BrainEnv(max_time_steps=max_time_steps+1, alpha1_init=train_data[0], alpha2_init=alpha2_new_init, beta_init=train_data[3], gamma_init=gamma_init, X_V_init=train_data[5], \
                                             D_init=train_data[4], cog_type=args.cog_type, cog_init=train_data[-1], adj=adj, action_limit=args.action_limit, 
-                                            w_lambda=args.w_lambda, gamma_type=gamma_type, action_type=action_type, scale=scale_state, energy_model = args.energy_model))
+                                            w_lambda=args.w_lambda, gamma_type=gamma_type, action_type=action_type, scale=scale_state, energy_model = args.energy_model), max_episode_length=max_time_steps)
                 
             #policy = GaussianLSTMPolicy(name='policy', learn_std=False, env_spec=env.spec)
             policy = GaussianMLPPolicy(name='policy',env_spec=env.spec, hidden_sizes=[args.network, args.network], max_std=None, adaptive_std=False, std_share_network=False, output_nonlinearity=None)
@@ -95,14 +96,19 @@ def main(args):
             
             print(algo_name)
             if algo_name == 'TRPO':
+                sampler = LocalSampler(
+                    agents=policy,
+                    envs=env,
+                    max_episode_length=max_time_steps
+                )
                 algo = TRPO(env_spec=env.spec,
                             policy=policy,
                             baseline=baseline,
+                            sampler=sampler,
                             discount=args.discount,
                             gae_lambda=0.97,
                             lr_clip_range=0.2,
-                            policy_ent_coeff=0.0,
-                            max_path_length=max_time_steps)
+                            policy_ent_coeff=0.0)
             elif algo_name == 'PPO':
                 algo = PPO(
                         env_spec=env.spec,
@@ -247,7 +253,7 @@ def main(args):
 
     print(train_mae, valid_mae, test_mae)
         
-    results_df = pd.DataFrame({'category':'APOE', 'name':name, 'gamma':gamma,'gamma_type':gamma_type, 'epochs':epochs, 'batch_size':batch_size, 'cog_mtl':args.cog_mtl, 
+    results_df = pd.DataFrame({'seed':args.seed, 'category':'APOE', 'name':name, 'gamma':gamma,'gamma_type':gamma_type, 'epochs':epochs, 'batch_size':batch_size, 'cog_mtl':args.cog_mtl, 
                                 'discount':args.discount, 'max_time_steps':args.trainsteps, 'w_lambda':args.w_lambda, 'action_lim':args.action_limit, 'cog_init':args.cog_init, 'cog_type':args.cog_type,
                                 'model':args.energy_model, 'score':args.score, 'network':args.network, 'algo':args.algo,
                                 'train_mae':train_mae, 'valid_mae':valid_mae, 'test_mae':test_mae,
@@ -265,7 +271,7 @@ def main(args):
                             }, index=[0])
     
     # saving results to output file
-    output_filename = f'../output/results_{args.datatype}.csv'
+    output_filename = f'../output/results_{args.datatype}_seed{args.seed}.csv'
     if os.path.isfile(output_filename):
         results_df.to_csv(output_filename, mode='a', header=False, index=False)
     else:    

@@ -13,6 +13,7 @@ PARAMS = {
     "filename":["adni_split0.xls"],
     "datatype":["adni"],
     "algo": ["TRPO"],
+    "seed": [1, 2, 3, 4, 5],
     "w_lambda":[1.0],
     "gamma":[1.0],
     "cog_init":["full"],
