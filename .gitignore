@@ -2,3 +2,21 @@
 __pycache__/
 *.py[cod]
 *.bak
+
+# Generated experimental data and outputs
+dataset/
+output/
+logs/
+results_archive/
+models/
+
+# Python caches and temporary backups
+__pycache__/
+*.py[cod]
+*.backup
+*.bak*
+*.zip
+
+# Temporary shell artifacts
+=
+h\ -u\ origin\ reproduce
